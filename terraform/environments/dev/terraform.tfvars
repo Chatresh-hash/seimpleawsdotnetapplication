@@ -1,0 +1,23 @@
+environment                        = "dev"
+cluster_version                    = "1.34"
+vpc_cidr                           = "10.10.0.0/16"
+public_subnet_cidrs                = ["10.10.0.0/20", "10.10.16.0/20"]
+private_subnet_cidrs               = ["10.10.128.0/20", "10.10.144.0/20"]
+nat_gateway_count                  = 1
+node_instance_types                = ["t3.medium"]
+node_desired_size                  = 2
+node_min_size                      = 2
+node_max_size                      = 3
+database_name                      = "employees"
+database_instance_class            = "db.t4g.small"
+database_allocated_storage         = 20
+database_engine_version            = "16.4"
+database_multi_az                  = false
+database_backup_retention_period   = 7
+database_deletion_protection       = false
+database_final_snapshot_identifier = "employee-api-dev-final"
+tags = {
+  Application = "employee-api"
+  Environment = "dev"
+  ManagedBy   = "Terraform"
+}

@@ -1,0 +1,4 @@
+aws_region       = "us-east-1"
+state_bucket_name = "globally-unique-terraform-state-bucket"
+owner            = "your-github-owner"
+repository       = "your-repository-name"

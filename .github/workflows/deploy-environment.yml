@@ -1,0 +1,219 @@
+name: Deploy one environment
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: Target deployment environment
+        required: true
+        type: string
+    outputs:
+      eks_cluster_name:
+        description: EKS cluster name from Terraform
+        value: ${{ jobs.infrastructure.outputs.eks_cluster_name }}
+      ecr_repository_url:
+        description: ECR URL from Terraform
+        value: ${{ jobs.infrastructure.outputs.ecr_repository_url }}
+      aws_region:
+        description: AWS region from Terraform
+        value: ${{ jobs.infrastructure.outputs.aws_region }}
+      api_pod_role_arn:
+        description: Employee API Pod Identity role ARN
+        value: ${{ jobs.infrastructure.outputs.api_pod_role_arn }}
+      migration_pod_role_arn:
+        description: Database migration Pod Identity role ARN
+        value: ${{ jobs.infrastructure.outputs.migration_pod_role_arn }}
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Restore and test
+        run: |
+          dotnet restore app/Employee.Api.Tests/Employee.Api.Tests.csproj
+          dotnet test app/Employee.Api.Tests/Employee.Api.Tests.csproj --configuration Release --no-restore
+
+  infrastructure:
+    needs: build-test
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    outputs:
+      eks_cluster_name: ${{ steps.export.outputs.eks_cluster_name }}
+      ecr_repository_url: ${{ steps.export.outputs.ecr_repository_url }}
+      aws_region: ${{ steps.export.outputs.aws_region }}
+      database_secret_arn: ${{ steps.export.outputs.database_secret_arn }}
+      api_pod_role_arn: ${{ steps.export.outputs.api_pod_role_arn }}
+      github_actions_role_arn: ${{ steps.export.outputs.github_actions_role_arn }}
+      migration_pod_role_arn: ${{ steps.export.outputs.migration_pod_role_arn }}
+      database_admin_secret_arn: ${{ steps.export.outputs.database_admin_secret_arn }}
+      database_name: ${{ steps.export.outputs.database_name }}
+    env:
+      TF_IN_AUTOMATION: "true"
+      TF_INPUT: "false"
+      ENVIRONMENT: ${{ inputs.environment }}
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+      TF_LOCK_TABLE: ${{ vars.TF_LOCK_TABLE }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.9.8
+          terraform_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: gha-terraform-${{ inputs.environment }}
+      - name: Set runner CIDR for EKS API access
+        shell: bash
+        run: |
+          set -euo pipefail
+          runner_ip="$(curl --fail --silent --show-error https://checkip.amazonaws.com | tr -d '\n')"
+          echo "TF_VAR_cluster_endpoint_public_access_cidrs=[\"${runner_ip}/32\"]" >> "$GITHUB_ENV"
+      - name: Format and validate Terraform
+        run: |
+          terraform fmt -check -recursive terraform
+          terraform -chdir=terraform/workload init \
+            -backend-config="bucket=${TF_STATE_BUCKET}" \
+            -backend-config="key=employee-api/${ENVIRONMENT}/terraform.tfstate" \
+            -backend-config="region=${AWS_REGION}" \
+            -backend-config="dynamodb_table=${TF_LOCK_TABLE}" \
+            -backend-config="encrypt=true"
+          terraform -chdir=terraform/workload validate
+      - name: Plan and apply
+        env:
+          TF_VAR_aws_region: ${{ vars.AWS_REGION }}
+          TF_VAR_github_actions_role_arn: ${{ vars.AWS_ROLE_ARN }}
+        run: |
+          terraform -chdir=terraform/workload plan \
+            -var-file="../environments/${ENVIRONMENT}/terraform.tfvars" \
+            -out=tfplan
+          terraform -chdir=terraform/workload apply -auto-approve tfplan
+      - name: Export Terraform outputs
+        id: export
+        shell: bash
+        run: |
+          set -euo pipefail
+          outputs="$(terraform -chdir=terraform/workload output -json)"
+          for name in eks_cluster_name ecr_repository_url aws_region database_secret_arn database_admin_secret_arn database_name api_pod_role_arn migration_pod_role_arn github_actions_role_arn; do
+            value="$(jq -er --arg name "$name" '.[$name].value' <<< "$outputs")"
+            printf '%s=%s\n' "$name" "$value" >> "$GITHUB_OUTPUT"
+          done
+
+  build-push:
+    needs: [build-test, infrastructure]
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    outputs:
+      image_uri: ${{ steps.image.outputs.image_uri }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ needs.infrastructure.outputs.github_actions_role_arn }}
+          aws-region: ${{ needs.infrastructure.outputs.aws_region }}
+          role-session-name: gha-ecr-${{ inputs.environment }}
+      - uses: aws-actions/amazon-ecr-login@v2
+      - uses: docker/setup-buildx-action@v3
+      - name: Build and push immutable image
+        id: image
+        env:
+          ECR_REPOSITORY_URL: ${{ needs.infrastructure.outputs.ecr_repository_url }}
+          IMAGE_TAG: ${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          image_uri="${ECR_REPOSITORY_URL}:${IMAGE_TAG}"
+          docker build --pull --tag "$image_uri" .
+          docker push "$image_uri"
+          echo "image_uri=$image_uri" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    needs: [infrastructure, build-push]
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ needs.infrastructure.outputs.github_actions_role_arn }}
+          aws-region: ${{ needs.infrastructure.outputs.aws_region }}
+          role-session-name: gha-eks-${{ inputs.environment }}
+      - uses: azure/setup-kubectl@v4
+        with:
+          version: v1.34.0
+      - name: Allow this runner to reach the EKS API
+        shell: bash
+        env:
+          CLUSTER_NAME: ${{ needs.infrastructure.outputs.eks_cluster_name }}
+          AWS_REGION: ${{ needs.infrastructure.outputs.aws_region }}
+        run: |
+          set -euo pipefail
+          runner_ip="$(curl --fail --silent --show-error https://checkip.amazonaws.com | tr -d '\n')"
+          update_id="$(aws eks update-cluster-config \
+            --name "$CLUSTER_NAME" \
+            --region "$AWS_REGION" \
+            --resources-vpc-config "endpointPublicAccess=true,endpointPrivateAccess=true,publicAccessCidrs=${runner_ip}/32" \
+            --query 'update.id' --output text)"
+          for attempt in $(seq 1 60); do
+            status="$(aws eks describe-update --name "$CLUSTER_NAME" --update-id "$update_id" --region "$AWS_REGION" --query 'update.status' --output text)"
+            if [ "$status" = "Successful" ]; then exit 0; fi
+            if [ "$status" = "Failed" ]; then
+              aws eks describe-update --name "$CLUSTER_NAME" --update-id "$update_id" --region "$AWS_REGION"
+              exit 1
+            fi
+            sleep 10
+          done
+          echo "Timed out waiting for EKS endpoint access update." >&2
+          exit 1
+      - name: Configure kubectl
+        env:
+          CLUSTER_NAME: ${{ needs.infrastructure.outputs.eks_cluster_name }}
+          AWS_REGION: ${{ needs.infrastructure.outputs.aws_region }}
+        run: aws eks update-kubeconfig --name "$CLUSTER_NAME" --region "$AWS_REGION"
+      - name: Run database migration and deploy
+        env:
+          IMAGE_URI: ${{ needs.build-push.outputs.image_uri }}
+          AWS_REGION: ${{ needs.infrastructure.outputs.aws_region }}
+          DB_SECRET_ARN: ${{ needs.infrastructure.outputs.database_secret_arn }}
+          DB_APP_SECRET_ARN: ${{ needs.infrastructure.outputs.database_secret_arn }}
+          DB_ADMIN_SECRET_ARN: ${{ needs.infrastructure.outputs.database_admin_secret_arn }}
+          DATABASE_NAME: ${{ needs.infrastructure.outputs.database_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          kubectl apply -f deploy/kubernetes/service-account.yaml
+          kubectl delete job employee-api-migrate --ignore-not-found=true --wait=true
+          envsubst < deploy/kubernetes/migration-job.yaml | kubectl apply -f -
+          kubectl wait --for=condition=complete job/employee-api-migrate --timeout=600s
+          envsubst < deploy/kubernetes/deployment.yaml | kubectl apply -f -
+          kubectl set image deployment/employee-api employee-api="$IMAGE_URI"
+          kubectl rollout status deployment/employee-api --timeout=300s
+      - name: Verify deployment and run CRUD smoke tests
+        env:
+          AWS_REGION: ${{ needs.infrastructure.outputs.aws_region }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          kubectl port-forward service/employee-api 18080:80 >/tmp/employee-api-port-forward.log 2>&1 &
+          port_forward_pid=$!
+          trap 'kill "$port_forward_pid" 2>/dev/null || true' EXIT
+          curl --fail --silent --show-error --retry 20 --retry-connrefused --retry-delay 3 http://127.0.0.1:18080/health/ready >/dev/null
+          curl --fail --silent --show-error http://127.0.0.1:18080/swagger/v1/swagger.json >/dev/null
+          email="ci-smoke-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}@example.invalid"
+          payload="$(jq -nc --arg email "$email" '{firstName:"CI",lastName:"SmokeTest",email:$email,department:"Automation",hireDate:"2024-01-01"}')"
+          response="$(curl --fail --silent --show-error \
+            -H 'Content-Type: application/json' \
+            -d "$payload" \
+            http://127.0.0.1:18080/api/employees)"
+          employee_id="$(jq -er '.id' <<< "$response")"
+          curl --fail --silent --show-error "http://127.0.0.1:18080/api/employees/${employee_id}" | jq -e --arg email "$email" '.email == $email' >/dev/null
+          curl --fail --silent --show-error -X DELETE "http://127.0.0.1:18080/api/employees/${employee_id}" >/dev/null

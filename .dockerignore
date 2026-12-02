@@ -1,0 +1,6 @@
+.git
+.terraform
+**/bin
+**/obj
+**/TestResults
+README.md

@@ -1,0 +1,16 @@
+**/bin/
+**/obj/
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfvars
+!terraform/environments/dev/terraform.tfvars
+!terraform/environments/qa/terraform.tfvars
+!terraform/environments/prod/terraform.tfvars
+*.lock.hcl
+!terraform/workload/.terraform.lock.hcl
+!terraform/bootstrap/.terraform.lock.hcl
+.vs/
+.idea/
+TestResults/

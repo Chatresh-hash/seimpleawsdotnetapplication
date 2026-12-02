@@ -1,0 +1,80 @@
+name: Destroy environment
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment to destroy
+        type: choice
+        required: true
+        options: [dev, qa, prod]
+      confirm_environment:
+        description: Type the selected environment name exactly
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: employee-api-deploy
+  cancel-in-progress: false
+
+jobs:
+  destroy:
+    if: inputs.confirm_environment == inputs.environment
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    env:
+      TF_IN_AUTOMATION: "true"
+      TF_INPUT: "false"
+      ENVIRONMENT: ${{ inputs.environment }}
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+      TF_LOCK_TABLE: ${{ vars.TF_LOCK_TABLE }}
+      TF_VAR_aws_region: ${{ vars.AWS_REGION }}
+      TF_VAR_github_actions_role_arn: ${{ vars.AWS_ROLE_ARN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.9.8
+          terraform_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: gha-destroy-${{ inputs.environment }}
+      - name: Limit EKS API access to this runner
+        run: |
+          runner_ip="$(curl --fail --silent --show-error https://checkip.amazonaws.com | tr -d '\n')"
+          echo "TF_VAR_cluster_endpoint_public_access_cidrs=[\"${runner_ip}/32\"]" >> "$GITHUB_ENV"
+      - name: Initialize remote state
+        run: |
+          terraform -chdir=terraform/workload init \
+            -backend-config="bucket=${TF_STATE_BUCKET}" \
+            -backend-config="key=employee-api/${ENVIRONMENT}/terraform.tfstate" \
+            -backend-config="region=${AWS_REGION}" \
+            -backend-config="dynamodb_table=${TF_LOCK_TABLE}" \
+            -backend-config="encrypt=true"
+      - name: Disable RDS deletion protection if enabled
+        env:
+          TF_VAR_database_deletion_protection: "false"
+          TF_VAR_database_final_snapshot_identifier: employee-api-${{ inputs.environment }}-final-${{ github.run_id }}
+        run: |
+          terraform -chdir=terraform/workload apply \
+            -var-file="../environments/${ENVIRONMENT}/terraform.tfvars" \
+            -var="database_deletion_protection=false" \
+            -var="database_final_snapshot_identifier=${TF_VAR_database_final_snapshot_identifier}" \
+            -auto-approve
+      - name: Destroy selected environment
+        env:
+          TF_VAR_database_deletion_protection: "false"
+          TF_VAR_database_final_snapshot_identifier: employee-api-${{ inputs.environment }}-final-${{ github.run_id }}
+        run: |
+          terraform -chdir=terraform/workload destroy \
+            -var-file="../environments/${ENVIRONMENT}/terraform.tfvars" \
+            -var="database_deletion_protection=false" \
+            -var="database_final_snapshot_identifier=${TF_VAR_database_final_snapshot_identifier}" \
+            -auto-approve

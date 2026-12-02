@@ -1,0 +1,5 @@
+bucket         = "REPLACE_WITH_BOOTSTRAP_STATE_BUCKET"
+key            = "employee-api/qa/terraform.tfstate"
+region         = "REPLACE_WITH_AWS_REGION"
+dynamodb_table = "terraform-state-lock"
+encrypt        = true

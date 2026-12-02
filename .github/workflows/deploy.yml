@@ -1,0 +1,36 @@
+name: Deploy Employee API
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: employee-api-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy-dev:
+    uses: ./.github/workflows/deploy-environment.yml
+    with:
+      environment: dev
+    secrets: inherit
+
+  deploy-qa:
+    needs: deploy-dev
+    uses: ./.github/workflows/deploy-environment.yml
+    with:
+      environment: qa
+    secrets: inherit
+
+  deploy-prod:
+    needs: deploy-qa
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/deploy-environment.yml
+    with:
+      environment: prod
+    secrets: inherit

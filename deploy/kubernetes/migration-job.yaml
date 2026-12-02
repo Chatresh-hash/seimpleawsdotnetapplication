@@ -1,0 +1,59 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: employee-api-migrate
+  namespace: default
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: 600
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: employee-api-migrate
+    spec:
+      serviceAccountName: employee-api-migrate
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1654
+        runAsGroup: 1654
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: migrate
+          image: ${IMAGE_URI}
+          imagePullPolicy: IfNotPresent
+          command: ["dotnet", "Employee.Api.dll", "--migrate"]
+          env:
+            - name: ASPNETCORE_ENVIRONMENT
+              value: Production
+            - name: AWS_REGION
+              value: ${AWS_REGION}
+            - name: DB_SECRET_ARN
+              value: ${DB_APP_SECRET_ARN}
+            - name: DB_ADMIN_SECRET_ARN
+              value: ${DB_ADMIN_SECRET_ARN}
+            - name: DB_APP_SECRET_ARN
+              value: ${DB_APP_SECRET_ARN}
+            - name: DB_NAME
+              value: ${DATABASE_NAME}
+          resources:
+            requests:
+              cpu: 100m
+              memory: 192Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
