@@ -1,6 +1,8 @@
 name: Deploy one environment
 
 on:
+  push:
+    branches: [ main ]
   workflow_dispatch:
     inputs:
       environment:
