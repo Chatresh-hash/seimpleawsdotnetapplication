@@ -50,11 +50,13 @@ flowchart LR
 
 Terraform cannot use a remote state bucket that does not exist yet, and GitHub needs an AWS role before it can request an OIDC session. Bootstrap these once from a trusted administrator workstation:
 
+Run the interactive [AWS OIDC bootstrap script](./scripts/bootstrap-aws-github-oidc.sh) from Bash to create the OIDC provider, IAM role, S3 state bucket, and DynamoDB lock table, then optionally set GitHub repository variables using `gh`. Bootstrap state remains local because this stack creates its own backend; the Dev/QA/Prod workload state uses S3 and DynamoDB locking. For all prerequisites, step-by-step CLI commands, workflow behavior, and troubleshooting, see [AWS OIDC setup for GitHub Actions](./docs/aws-github-oidc-setup.md).
+
 1. Create or select an AWS account and region. Ensure the account has an IAM OIDC provider for `token.actions.githubusercontent.com` (the bootstrap Terraform creates it; import an existing provider rather than attempting to create a duplicate).
 2. Set up AWS CLI credentials with permission to create the state bucket, lock table, IAM OIDC provider and deploy role.
 3. Create `terraform/bootstrap/terraform.tfvars` from `terraform/bootstrap/terraform.tfvars.example`. From the repository root, initialize local state and apply the bootstrap. The bucket name must be globally unique. Bootstrap state is local; store and back it up securely:
    ```powershell
-   terraform -chdir=terraform/bootstrap init -backend=false
+   terraform -chdir=terraform/bootstrap init -backend=true
    terraform -chdir=terraform/bootstrap apply -var-file=terraform.tfvars
    ```
 4. Copy the bootstrap outputs into GitHub repository **Variables**: `AWS_ROLE_ARN`, `AWS_REGION`, `TF_STATE_BUCKET`, and `TF_LOCK_TABLE`. These are the one-time OIDC/backend bootstrap values, not Terraform workload outputs. Do not add AWS access keys.
