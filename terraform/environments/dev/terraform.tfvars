@@ -8,6 +8,7 @@ node_instance_types                = ["c7i-flex.large"]
 node_desired_size                  = 2
 node_min_size                      = 2
 node_max_size                      = 3
+database_name                     = "employee_api_dev"
 database_instance_class            = "db.t3.micro"
 database_allocated_storage         = 20
 database_engine_version            = "16.4"
