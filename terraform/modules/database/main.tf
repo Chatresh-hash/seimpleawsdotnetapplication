@@ -1,3 +1,7 @@
+data "aws_kms_key" "rds" {
+  key_id = "alias/aws/rds"
+}
+
 resource "aws_db_subnet_group" "this" {
   name       = "${var.name}-db"
   subnet_ids = var.private_subnet_ids
@@ -34,6 +38,7 @@ resource "aws_db_instance" "this" {
   max_allocated_storage       = max(var.allocated_storage * 2, 100)
   storage_type                = "gp3"
   storage_encrypted           = true
+  kms_key_id                  = data.aws_kms_key.rds.arn
   db_name                     = var.database_name
   username                    = "employee_admin"
   manage_master_user_password = true
