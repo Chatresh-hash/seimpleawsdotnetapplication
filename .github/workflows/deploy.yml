@@ -2,35 +2,41 @@ name: Deploy Employee API
 
 on:
   push:
-    branches: [main]
+    branches: [ main ]
   workflow_dispatch:
 
+# REQUIRED for OIDC authentication with AWS
 permissions:
-  contents: read
   id-token: write
+  contents: read
 
-concurrency:
-  group: employee-api-deploy
-  cancel-in-progress: false
+env:
+  AWS_REGION: ap-southeast-2
+  TF_IN_AUTOMATION: true
+  TF_INPUT: false
 
 jobs:
-  deploy-dev:
-    uses: ./.github/workflows/deploy-environment.yml
-    with:
-      environment: dev
-    secrets: inherit
+  infrastructure:
+    name: infrastructure
+    runs-on: ubuntu-latest
+    environment: dev
+    env:
+      ENVIRONMENT: dev
+      TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }} # e.g., tf-state-036834404137-dev-employeeapi
+      TF_LOCK_TABLE: ${{ vars.TF_LOCK_TABLE }}     # e.g., terraform-dev-state-lock
 
-  deploy-qa:
-    needs: deploy-dev
-    uses: ./.github/workflows/deploy-environment.yml
-    with:
-      environment: qa
-    secrets: inherit
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
 
-  deploy-prod:
-    needs: deploy-qa
-    if: github.ref == 'refs/heads/main'
-    uses: ./.github/workflows/deploy-environment.yml
-    with:
-      environment: prod
-    secrets: inherit
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: gha-terraform-${{ env.ENVIRONMENT }}
+          audience: sts.amazonaws.com
+          output-env-credentials: true
