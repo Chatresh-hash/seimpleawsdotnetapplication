@@ -5,7 +5,6 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
-# REQUIRED for OIDC authentication with AWS
 permissions:
   id-token: write
   contents: read
@@ -22,8 +21,8 @@ jobs:
     environment: dev
     env:
       ENVIRONMENT: dev
-      TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }} # e.g., tf-state-036834404137-dev-employeeapi
-      TF_LOCK_TABLE: ${{ vars.TF_LOCK_TABLE }}     # e.g., terraform-dev-state-lock
+      TF_STATE_BUCKET: tf-state-036834404137-dev-employeeapi
+      TF_LOCK_TABLE: terraform-dev-state-lock
 
     steps:
       - name: Checkout code
