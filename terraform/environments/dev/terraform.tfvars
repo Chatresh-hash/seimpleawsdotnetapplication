@@ -11,13 +11,8 @@ node_max_size                      = 3
 database_name                      = "employees"
 database_instance_class            = "db.t3.micro"
 database_allocated_storage         = 20
-database_engine_version   = "16.6"
+database_engine_version            = "16.6"
 database_multi_az                  = false
 database_backup_retention_period   = 1
 database_deletion_protection       = false
 database_final_snapshot_identifier = "employee-api-dev-final"
-tags = {
-  Application = "employee-api"
-  Environment = "dev"
-  ManagedBy   = "Terraform"
-}
