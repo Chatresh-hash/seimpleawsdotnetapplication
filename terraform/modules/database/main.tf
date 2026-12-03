@@ -28,7 +28,7 @@ resource "aws_security_group" "this" {
 resource "aws_db_instance" "this" {
   identifier                  = "${var.name}-postgres"
   engine                      = "postgres"
-  engine_version              = var.database_engine_version
+  database_engine_version     = var.database_engine_version
   instance_class              = var.instance_class
   allocated_storage           = var.allocated_storage
   max_allocated_storage       = max(var.allocated_storage * 2, 100)

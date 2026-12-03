@@ -44,7 +44,7 @@ module "database" {
   database_name              = var.database_name
   instance_class             = var.database_instance_class
   allocated_storage          = var.database_allocated_storage
-  database_engine_version    = var.database_engine_version
+  database_engine_version     = var.database_engine_version
   multi_az                   = var.database_multi_az
   backup_retention_period    = var.database_backup_retention_period
   deletion_protection        = var.database_deletion_protection
