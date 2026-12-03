@@ -1,6 +1,17 @@
 name: Deploy one environment
 
 on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target deployment environment
+        required: true
+        default: dev
+        type: choice
+        options:
+          - dev
+          - staging
+          - prod
   workflow_call:
     inputs:
       environment:
