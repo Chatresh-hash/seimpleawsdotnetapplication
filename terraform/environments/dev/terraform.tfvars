@@ -16,3 +16,8 @@ database_multi_az                  = false
 database_backup_retention_period   = 1
 database_deletion_protection       = false
 database_final_snapshot_identifier = "employee-api-dev-final"
+tags = {
+  Application = "employee-api"
+  Environment = "dev"
+  ManagedBy   = "Terraform"
+}
