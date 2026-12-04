@@ -202,10 +202,55 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+
+          wait_for_migration() {
+            local attempt complete failed
+            for attempt in $(seq 1 120); do
+              complete="$(kubectl get job employee-api-migrate \
+                -o jsonpath='{.status.conditions[?(@.type=="Complete")].status}')"
+              failed="$(kubectl get job employee-api-migrate \
+                -o jsonpath='{.status.conditions[?(@.type=="Failed")].status}')"
+
+              if [[ "$complete" == "True" ]]; then
+                return 0
+              fi
+              if [[ "$failed" == "True" ]]; then
+                echo "Database migration Job reached Failed condition." >&2
+                return 1
+              fi
+              sleep 5
+            done
+
+            echo "Timed out waiting for database migration Job." >&2
+            return 1
+          }
+
+          print_migration_diagnostics() {
+            echo "::group::Migration Job details"
+            kubectl describe job employee-api-migrate || true
+            kubectl get pods --selector=job-name=employee-api-migrate -o wide || true
+
+            local pods
+            pods="$(kubectl get pods --selector=job-name=employee-api-migrate -o name || true)"
+            if [[ -z "$pods" ]]; then
+              echo "No pods found for the migration Job."
+            else
+              while IFS= read -r pod; do
+                [[ -n "$pod" ]] || continue
+                kubectl describe "$pod" || true
+                kubectl logs "$pod" --all-containers=true --prefix=true --tail=100 || true
+              done <<< "$pods"
+            fi
+            echo "::endgroup::"
+          }
+
           kubectl apply -f deploy/kubernetes/service-account.yaml
           kubectl delete job employee-api-migrate --ignore-not-found=true --wait=true
           envsubst < deploy/kubernetes/migration-job.yaml | kubectl apply -f -
-          kubectl wait --for=condition=complete job/employee-api-migrate --timeout=600s
+          if ! wait_for_migration; then
+            print_migration_diagnostics
+            exit 1
+          fi
           envsubst < deploy/kubernetes/deployment.yaml | kubectl apply -f -
           kubectl set image deployment/employee-api employee-api="$IMAGE_URI"
           kubectl rollout status deployment/employee-api --timeout=300s

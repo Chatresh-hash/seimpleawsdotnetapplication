@@ -93,7 +93,7 @@ Terraform workloads live in `terraform/environments/{dev,qa,prod}` and use share
 
 RDS is private, encrypted, and not publicly accessible. EKS worker nodes and the database use private subnets. The Kubernetes deployment uses readiness/liveness probes, resource requests/limits, a non-root container, and Pod Identity service accounts. EKS control-plane logs are sent to CloudWatch. API logs and OpenTelemetry traces/metrics are emitted to stdout; connect a collector/exporter to route telemetry to your preferred CloudWatch/X-Ray setup. The API Service is internal-only (`ClusterIP`); add authentication and a TLS-terminating ingress before exposing it beyond a trusted cluster network.
 
-The workflow builds an immutable image tag from the commit SHA and workflow run/attempt, so retries do not collide. ECR retains the newest 50 tagged images per environment. The migration Job runs before the API rollout. Smoke tests check readiness and the Swagger document, then exercise create/read/delete. Database migrations should be reviewed and tested as part of normal release practice.
+The workflow builds an immutable image tag from the commit SHA and workflow run/attempt, so retries do not collide. ECR retains the newest 50 tagged images per environment. The migration Job runs before the API rollout; if it fails or times out, the workflow prints the Job description, pod events, and recent container logs to help diagnose the cause. Smoke tests check readiness and the Swagger document, then exercise create/read/delete. Database migrations should be reviewed and tested as part of normal release practice.
 
 ## Security notes
 
