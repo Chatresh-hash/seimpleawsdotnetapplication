@@ -11,6 +11,8 @@ using OpenTelemetry.Trace;
 
 var builder = WebApplication.CreateBuilder(args);
 var isMigration = args.Contains("--migrate", StringComparer.Ordinal);
+var appSecretArn = isMigration ? builder.Configuration["DB_APP_SECRET_ARN"] : null;
+RdsCredentials? appCredentials = null;
 var connectionString = builder.Configuration.GetConnectionString("Default");
 
 if (string.IsNullOrWhiteSpace(connectionString))
@@ -21,11 +23,25 @@ if (string.IsNullOrWhiteSpace(connectionString))
     if (string.IsNullOrWhiteSpace(secretArn))
         throw new InvalidOperationException("Set ConnectionStrings:Default or the appropriate database secret ARN.");
 
+    var region = builder.Configuration["AWS_REGION"]
+        ?? throw new InvalidOperationException("AWS_REGION is required when using Secrets Manager.");
     var credentials = await LoadCredentialsAsync(
         secretArn,
-        builder.Configuration["AWS_REGION"]
-            ?? throw new InvalidOperationException("AWS_REGION is required when using Secrets Manager."),
+        region,
         isMigration ? builder.Configuration["DB_NAME"] : null);
+    if (isMigration && !string.IsNullOrWhiteSpace(appSecretArn))
+    {
+        appCredentials = await LoadCredentialsAsync(
+            appSecretArn,
+            region,
+            builder.Configuration["DB_NAME"]);
+        credentials = credentials with
+        {
+            Host = string.IsNullOrWhiteSpace(credentials.Host) ? appCredentials.Host : credentials.Host,
+            Port = credentials.Port ?? appCredentials.Port,
+            Dbname = string.IsNullOrWhiteSpace(credentials.Dbname) ? appCredentials.Dbname : credentials.Dbname
+        };
+    }
     connectionString = BuildConnectionString(credentials);
 }
 
@@ -54,10 +70,9 @@ if (isMigration)
     await using var scope = app.Services.CreateAsyncScope();
     var db = scope.ServiceProvider.GetRequiredService<EmployeeDbContext>();
     await db.Database.MigrateAsync();
-    var appSecretArn = builder.Configuration["DB_APP_SECRET_ARN"];
     if (!string.IsNullOrWhiteSpace(appSecretArn))
     {
-        var appCredentials = await LoadCredentialsAsync(
+        appCredentials ??= await LoadCredentialsAsync(
             appSecretArn,
             builder.Configuration["AWS_REGION"]
                 ?? throw new InvalidOperationException("AWS_REGION is required when using Secrets Manager."),
@@ -101,7 +116,9 @@ static string BuildConnectionString(RdsCredentials credentials)
 
     return new NpgsqlConnectionStringBuilder
     {
-        Host = credentials.Host,
+        Host = string.IsNullOrWhiteSpace(credentials.Host)
+            ? throw new InvalidOperationException("The database credentials do not specify a host.")
+            : credentials.Host,
         Port = port,
         Database = credentials.Dbname
             ?? throw new InvalidOperationException("The database credentials secret does not specify a database."),
@@ -148,4 +165,4 @@ static async Task ConfigureApplicationRoleAsync(string adminConnectionString, Rd
     await grants.ExecuteNonQueryAsync();
 }
 
-internal sealed record RdsCredentials(string Host, int? Port, string? Dbname, string Username, string Password);
+internal sealed record RdsCredentials(string? Host, int? Port, string? Dbname, string Username, string Password);
