@@ -103,9 +103,9 @@ static async Task<RdsCredentials> LoadCredentialsAsync(string secretArn, string 
                           secretString,
                           new JsonSerializerOptions(JsonSerializerDefaults.Web))
                       ?? throw new InvalidOperationException("The database credentials secret has invalid JSON.");
-    return string.IsNullOrWhiteSpace(credentials.Dbname) && !string.IsNullOrWhiteSpace(databaseName)
-        ? credentials with { Dbname = databaseName }
-        : credentials;
+    return string.IsNullOrWhiteSpace(databaseName)
+        ? credentials
+        : credentials with { Dbname = databaseName };
 }
 
 static string BuildConnectionString(RdsCredentials credentials)
@@ -120,8 +120,9 @@ static string BuildConnectionString(RdsCredentials credentials)
             ? throw new InvalidOperationException("The database credentials do not specify a host.")
             : credentials.Host,
         Port = port,
-        Database = credentials.Dbname
-            ?? throw new InvalidOperationException("The database credentials secret does not specify a database."),
+        Database = string.IsNullOrWhiteSpace(credentials.Dbname)
+            ? throw new InvalidOperationException("The database credentials do not specify a database.")
+            : credentials.Dbname,
         Username = credentials.Username,
         Password = credentials.Password,
         SslMode = SslMode.VerifyFull

@@ -274,7 +274,7 @@ jobs:
               while IFS= read -r pod; do
                 [[ -n "$pod" ]] || continue
                 kubectl describe "$pod" || true
-                kubectl logs "$pod" --all-containers=true --prefix=true --tail=100 || true
+                kubectl logs "$pod" --all-containers=true --prefix=true --tail=500 || true
               done <<< "$pods"
             fi
             echo "::endgroup::"
