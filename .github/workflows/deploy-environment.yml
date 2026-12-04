@@ -260,17 +260,59 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+
+          print_api_diagnostics() {
+            echo "::group::Employee API pod diagnostics"
+            cat /tmp/employee-api-port-forward.log || true
+            kubectl get pods --selector=app.kubernetes.io/name=employee-api -o wide || true
+
+            local pods
+            pods="$(kubectl get pods --selector=app.kubernetes.io/name=employee-api -o name || true)"
+            if [[ -z "$pods" ]]; then
+              echo "No Employee API pods found."
+            else
+              while IFS= read -r pod; do
+                [[ -n "$pod" ]] || continue
+                kubectl describe "$pod" || true
+                kubectl logs "$pod" --all-containers=true --prefix=true --tail=100 || true
+              done <<< "$pods"
+            fi
+            echo "::endgroup::"
+          }
+
+          smoke_request() {
+            local description="$1"
+            shift
+
+            local response
+            if ! response="$(curl --silent --show-error --fail-with-body "$@")"; then
+              echo "Smoke test failed: $description" >&2
+              if [[ -n "$response" ]]; then
+                printf 'Response body: %s\n' "$response" >&2
+              fi
+              print_api_diagnostics >&2
+              return 1
+            fi
+            printf '%s' "$response"
+          }
+
           kubectl port-forward service/employee-api 18080:80 >/tmp/employee-api-port-forward.log 2>&1 &
           port_forward_pid=$!
           trap 'kill "$port_forward_pid" 2>/dev/null || true' EXIT
-          curl --fail --silent --show-error --retry 20 --retry-connrefused --retry-delay 3 http://127.0.0.1:18080/health/ready >/dev/null
-          curl --fail --silent --show-error http://127.0.0.1:18080/swagger/v1/swagger.json >/dev/null
+          smoke_request "Readiness check" \
+            --retry 20 --retry-connrefused --retry-delay 3 \
+            http://127.0.0.1:18080/health/ready >/dev/null
+          smoke_request "Swagger document" \
+            http://127.0.0.1:18080/swagger/v1/swagger.json >/dev/null
           email="ci-smoke-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}@example.invalid"
           payload="$(jq -nc --arg email "$email" '{firstName:"CI",lastName:"SmokeTest",email:$email,department:"Automation",hireDate:"2024-01-01"}')"
-          response="$(curl --fail --silent --show-error \
+          response="$(smoke_request "Create employee" \
             -H 'Content-Type: application/json' \
             -d "$payload" \
             http://127.0.0.1:18080/api/employees)"
           employee_id="$(jq -er '.id' <<< "$response")"
-          curl --fail --silent --show-error "http://127.0.0.1:18080/api/employees/${employee_id}" | jq -e --arg email "$email" '.email == $email' >/dev/null
-          curl --fail --silent --show-error -X DELETE "http://127.0.0.1:18080/api/employees/${employee_id}" >/dev/null
+          smoke_request "Read employee" \
+            "http://127.0.0.1:18080/api/employees/${employee_id}" |
+            jq -e --arg email "$email" '.email == $email' >/dev/null
+          smoke_request "Delete employee" \
+            -X DELETE "http://127.0.0.1:18080/api/employees/${employee_id}" >/dev/null
