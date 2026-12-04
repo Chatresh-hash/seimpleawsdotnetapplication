@@ -62,6 +62,29 @@ public sealed class EmployeesControllerTests
     }
 
     [Fact]
+    public void Request_validation_metadata_is_attached_to_record_parameters()
+    {
+        var parameters = typeof(EmployeeRequest).GetConstructors().Single().GetParameters();
+
+        foreach (var parameterName in new[]
+                 {
+                     nameof(EmployeeRequest.FirstName),
+                     nameof(EmployeeRequest.LastName),
+                     nameof(EmployeeRequest.Email),
+                     nameof(EmployeeRequest.Department)
+                 })
+        {
+            var parameter = parameters.Single(parameter => parameter.Name == parameterName);
+            var property = typeof(EmployeeRequest).GetProperty(parameterName)!;
+
+            Assert.Contains(parameter.GetCustomAttributes(inherit: false), attribute =>
+                attribute is System.ComponentModel.DataAnnotations.ValidationAttribute);
+            Assert.DoesNotContain(property.GetCustomAttributes(inherit: false), attribute =>
+                attribute is System.ComponentModel.DataAnnotations.ValidationAttribute);
+        }
+    }
+
+    [Fact]
     public async Task Delete_returns_not_found_for_missing_employee()
     {
         await using var db = CreateDatabase();

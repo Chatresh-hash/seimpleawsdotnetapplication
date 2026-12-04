@@ -111,16 +111,16 @@ public sealed class EmployeesController(EmployeeDbContext db) : ControllerBase
 }
 
 public sealed record EmployeeRequest(
-    [property: System.ComponentModel.DataAnnotations.Required]
-    [property: System.ComponentModel.DataAnnotations.StringLength(100, MinimumLength = 1)]
+    [param: System.ComponentModel.DataAnnotations.Required]
+    [param: System.ComponentModel.DataAnnotations.StringLength(100, MinimumLength = 1)]
     string FirstName,
-    [property: System.ComponentModel.DataAnnotations.Required]
-    [property: System.ComponentModel.DataAnnotations.StringLength(100, MinimumLength = 1)]
+    [param: System.ComponentModel.DataAnnotations.Required]
+    [param: System.ComponentModel.DataAnnotations.StringLength(100, MinimumLength = 1)]
     string LastName,
-    [property: System.ComponentModel.DataAnnotations.Required]
-    [property: System.ComponentModel.DataAnnotations.EmailAddress]
-    [property: System.ComponentModel.DataAnnotations.StringLength(320)]
+    [param: System.ComponentModel.DataAnnotations.Required]
+    [param: System.ComponentModel.DataAnnotations.EmailAddress]
+    [param: System.ComponentModel.DataAnnotations.StringLength(320)]
     string Email,
-    [property: System.ComponentModel.DataAnnotations.StringLength(100)]
+    [param: System.ComponentModel.DataAnnotations.StringLength(100)]
     string? Department,
     DateOnly HireDate);
