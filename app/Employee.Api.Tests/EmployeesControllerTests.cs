@@ -18,8 +18,10 @@ public sealed class EmployeesControllerTests
             new EmployeeRequest(" Ada ", "Lovelace", "ADA@example.com", " Engineering ", new DateOnly(2020, 1, 1)),
             CancellationToken.None);
 
-        var created = Assert.IsType<CreatedAtActionResult>(createResult.Result);
+        var created = Assert.IsType<CreatedAtRouteResult>(createResult.Result);
         var employee = Assert.IsType<Employee.Api.Models.Employee>(created.Value);
+        Assert.Equal("GetEmployeeById", created.RouteName);
+        Assert.Equal(employee.Id, Assert.IsType<int>(created.RouteValues!["id"]));
         Assert.Equal("ada@example.com", employee.Email);
         Assert.Equal("Engineering", employee.Department);
 

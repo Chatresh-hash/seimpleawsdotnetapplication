@@ -10,12 +10,14 @@ namespace Employee.Api.Controllers;
 [Route("api/[controller]")]
 public sealed class EmployeesController(EmployeeDbContext db) : ControllerBase
 {
+    private const string GetByIdRouteName = "GetEmployeeById";
+
     [HttpGet]
     [ProducesResponseType(typeof(IReadOnlyList<EmployeeModel>), StatusCodes.Status200OK)]
     public async Task<ActionResult<IReadOnlyList<EmployeeModel>>> GetAll(CancellationToken cancellationToken) =>
         Ok(await db.Employees.AsNoTracking().OrderBy(e => e.Id).ToListAsync(cancellationToken));
 
-    [HttpGet("{id:int}")]
+    [HttpGet("{id:int}", Name = GetByIdRouteName)]
     [ProducesResponseType(typeof(EmployeeModel), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<EmployeeModel>> GetById(int id, CancellationToken cancellationToken)
@@ -52,7 +54,7 @@ public sealed class EmployeesController(EmployeeDbContext db) : ControllerBase
         {
             return Conflict(new ProblemDetails { Title = "An employee with this email already exists." });
         }
-        return CreatedAtAction(nameof(GetById), new { id = employee.Id }, employee);
+        return CreatedAtRoute(GetByIdRouteName, new { id = employee.Id }, employee);
     }
 
     [HttpPut("{id:int}")]
