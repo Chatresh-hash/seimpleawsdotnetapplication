@@ -93,17 +93,23 @@ static async Task<RdsCredentials> LoadCredentialsAsync(string secretArn, string 
         : credentials;
 }
 
-static string BuildConnectionString(RdsCredentials credentials) =>
-    new NpgsqlConnectionStringBuilder
+static string BuildConnectionString(RdsCredentials credentials)
+{
+    var port = credentials.Port ?? 5432;
+    if (port is < 1 or > 65535)
+        throw new InvalidOperationException("The database credentials secret specifies an invalid port.");
+
+    return new NpgsqlConnectionStringBuilder
     {
         Host = credentials.Host,
-        Port = credentials.Port,
+        Port = port,
         Database = credentials.Dbname
             ?? throw new InvalidOperationException("The database credentials secret does not specify a database."),
         Username = credentials.Username,
         Password = credentials.Password,
         SslMode = SslMode.VerifyFull
     }.ConnectionString;
+}
 
 static async Task ConfigureApplicationRoleAsync(string adminConnectionString, RdsCredentials appCredentials)
 {
@@ -142,4 +148,4 @@ static async Task ConfigureApplicationRoleAsync(string adminConnectionString, Rd
     await grants.ExecuteNonQueryAsync();
 }
 
-internal sealed record RdsCredentials(string Host, int Port, string? Dbname, string Username, string Password);
+internal sealed record RdsCredentials(string Host, int? Port, string? Dbname, string Username, string Password);

@@ -33,6 +33,7 @@ resource "aws_db_instance" "this" {
   identifier                  = "${var.name}-postgres"
   engine                      = "postgres"
   engine_version              = var.database_engine_version
+  port                        = 5432
   instance_class              = var.instance_class
   allocated_storage           = var.allocated_storage
   max_allocated_storage       = max(var.allocated_storage * 2, 100)
@@ -58,4 +59,5 @@ resource "aws_db_instance" "this" {
 
 output "admin_secret_arn" { value = aws_db_instance.this.master_user_secret[0].secret_arn }
 output "address" { value = aws_db_instance.this.address }
+output "port" { value = aws_db_instance.this.port }
 output "security_group_id" { value = aws_security_group.this.id }

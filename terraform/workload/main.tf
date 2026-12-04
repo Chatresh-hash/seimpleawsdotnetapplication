@@ -165,7 +165,7 @@ resource "aws_secretsmanager_secret_version" "app" {
   secret_id = aws_secretsmanager_secret.app.id
   secret_string = jsonencode({
     host     = module.database.address
-    port     = 5432
+    port     = module.database.port
     dbname   = var.database_name
     username = "employee_app"
     password = random_password.app_database.result
